@@ -1,8 +1,9 @@
 from decimal import Decimal
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.db.retry import retry_on_serialization_failure
 from app.exceptions import ConflictError, NotFoundError
 from app.models.cart import Cart, CartItem
 from app.models.order import Order, OrderItem, OrderStatus
@@ -10,6 +11,7 @@ from app.models.product import Product
 from app.repositories import order as orders
 
 
+@retry_on_serialization_failure
 async def create_from_cart(session: AsyncSession, user_id: int):
     result = await session.execute(
         select(Cart)
@@ -21,20 +23,27 @@ async def create_from_cart(session: AsyncSession, user_id: int):
     if cart is None or not cart.items:
         raise ConflictError("Cart is empty")
 
+    product_ids = {item.product_id for item in cart.items}
+    locked_result = await session.execute(
+        select(Product).where(Product.id.in_(product_ids)).with_for_update()
+    )
+    locked_products = {p.id: p for p in locked_result.scalars().all()}
+
     total = Decimal("0")
     order = Order(user_id=user_id, total_price=Decimal("0"), status=OrderStatus.PENDING)
 
     for item in cart.items:
-        if item.qty > item.product.stock:
-            raise ConflictError(f"Not enough stock for product {item.product.id}")
+        product = locked_products[item.product_id]
+        if item.qty > product.stock:
+            raise ConflictError(f"Not enough stock for product {product.id}")
 
-        item.product.stock -= item.qty
-        line_price = item.product.price
+        product.stock -= item.qty
+        line_price = product.price
         total += line_price * item.qty
 
         order.items.append(
             OrderItem(
-                product_id=item.product.id,
+                product_id=product.id,
                 qty=item.qty,
                 price=line_price,
             )
