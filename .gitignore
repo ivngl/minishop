@@ -1,2 +1,12 @@
-*.pyc
 /minishop-project-full.zip
+
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.env
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
