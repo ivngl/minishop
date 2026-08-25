@@ -1,7 +1,8 @@
 from decimal import Decimal
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.exceptions import NotFoundError
+from app.exceptions import ConflictError, NotFoundError
 from app.models.product import Product
 from app.repositories import product as products
 
@@ -30,7 +31,11 @@ async def update(session: AsyncSession, product_id: int, **values):
     for key, value in values.items():
         if value is not None:
             setattr(product, key, value)
-    await session.commit()
+    try:
+        await session.commit()
+    except StaleDataError as exc:
+        await session.rollback()
+        raise ConflictError("Product was modified by another request") from exc
     await session.refresh(product)
     return product
 

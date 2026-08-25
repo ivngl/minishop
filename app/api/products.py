@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.engine import get_db
-from app.exceptions import NotFoundError
+from app.exceptions import ConflictError, NotFoundError
 from app.schemas.product import ProductCreate, ProductResponse, ProductUpdate
 from app.services import product
 
@@ -37,6 +37,8 @@ async def update(
         return await product.update(session, product_id, **data.model_dump(exclude_unset=True))
     except NotFoundError as exc:
         raise HTTPException(404, str(exc))
+    except ConflictError as exc:
+        raise HTTPException(409, str(exc))
 
 
 @router.delete("/{product_id}", status_code=204)
